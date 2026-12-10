@@ -10,7 +10,7 @@ Packet 이름과 JSON field는 [공통 engine-lobby 계약](https://github.com/z
 ## 대상과 transport
 
 이 project의 실행 대상은 **Cocos Creator 3.8 web**이다. `@zlink-systems/stream-connector`
-`0.22.0`의 package root를 사용하며 endpoint는 `ws://` 또는 `wss://`이다. 브라우저의
+(`package.json`에 고정한 버전)의 package root를 사용하며 endpoint는 `ws://` 또는 `wss://`이다. 브라우저의
 `WebSocket`이 연결과 프레이밍을 맡고 connector는 기본 제공 `zlinkStreamJsonCodec`으로 typed
 payload를 처리한다. `Manual` dispatch를 사용하므로 Cocos `update()`가 callback을 실행한다.
 
@@ -39,6 +39,25 @@ npm run typecheck
 이 명령은 `EngineLobbyClient.ts`만 컴파일한다. `EngineLobbyBehaviour.ts`의 `cc` import와
 scene serialization은 Cocos Creator Editor에서 확인해야 한다.
 
+## Protobuf 송수신 예시
+
+이 Engine Lobby sample의 서버와 client는 JSON을 사용한다. Protobuf 서버에 연결하는 client 예시는
+[StreamClient Protobuf tutorial](../../node/tutorial/StreamClient/README.ko.md)에 별도로 있다.
+같은 `.proto`에서 생성한 `Ping`과 `Pong` push를 codec 하나로 받으며, `Pong` 응답의 `rank`를 확인한다.
+`npm run protobuf:check`는 검증용 WebSocket peer와 함께 실행해
+`protobuf: Ping=hello, Pong.rank=3, reply.rank=7`을 출력한다.
+
+생성 코드와 codec 등록은 [Node Protobuf 송수신 가이드](../../../doc/framework/node/guide/stream-connector/40-protobuf.ko.md)가
+설명한다. browser client는 `@zlink-systems/framework-codec-protobuf`의 package root를 사용하고,
+connector와 codec package의 버전을 맞춘다. 두 의존성은 `0.28.0`으로 고정하며, 검증에는 #1503의 로컬 connector와 codec 수정을 적용한다.
+서버도 같은 schema와 packet 이름으로 Protobuf를 보내야 하므로, 현재 JSON 서버에 codec만 바꾸는
+구성은 예제의 대상이 아니다. Cocos scene의 Protobuf 실행을 검증한 결과는 아니다.
+
+요청 응답은 생성된 응답 클래스를 `submit(Pong)`에 전달해 읽는다. callback 형태는 `submitCallback(Pong, callback)`이다.
+`submit<Pong>()`의 타입 인자만으로는 응답 클래스가 decoder에 전달되지 않는다.
+codec 하나로 여러 수신 타입을 선택하는 방법은
+[Protobuf codec과 타입](../../../doc/framework/node/guide/stream-connector/41-protobuf-codecs.ko.md)이 설명한다.
+
 ## Server 실행
 
 Monorepo에서는 `../Server`, mirror에서는 `zlink-engine-server`를 준비한다. Server README의
@@ -48,10 +67,9 @@ Docker와 .NET 8 SDK가 필요하다.
 ## Scene 실행
 
 1. Cocos Creator 3.8에서 이 디렉터리를 project로 연다.
-2. 새 2D scene을 만들어 Canvas 아래에 Label을 놓는다.
-3. 빈 Node에 `EngineLobbyBehaviour`를 붙이고 Label을 **Status Label**에 연결한다.
-4. **Endpoint**를 `ws://127.0.0.1:<stream.port>`로 지정하고 browser preview를 실행한다.
-5. Label이 `joined as cocos-player (...)`를 거쳐 `cocos-player: hello from Cocos Creator`로
+2. `assets/EngineLobby.scene`을 연다. Canvas에 연결된 `EngineLobbyBehaviour`가 상태 Label을 생성한다.
+3. Canvas component의 **Endpoint**를 `ws://127.0.0.1:<stream.port>`로 지정하고 browser preview를 실행한다.
+4. Label이 `joined as cocos-player (...)`를 거쳐 `cocos-player: hello from Cocos Creator`로
    바뀌는지 확인한다. Server 종료는 Server README의 stop 명령을 사용한다.
 
 Browser에서 server가 다른 host에 있으면 endpoint를 browser에서 접근할 수 있는 주소로 바꾼다.
@@ -69,9 +87,13 @@ ENGINE_LOBBY_ENDPOINT="ws://127.0.0.1:<stream.port>" npm run probe
 Probe는 Alice와 Bob의 서로 다른 `actorId`, Ping/Join reply, 두 client의 동일한
 `ChatNotify(actorId, name, text)`를 확인한 뒤 `cocos-engine-lobby-probe=ok`를 출력한다.
 
-## 이 머신에서 확인한 범위
+## Cocos Creator 3.8.8 검증 결과
 
-WSL에서 `npm run typecheck`, .NET server build, 전용 Redis process와 server를 사용한
-`npm run probe`가 통과했다. Docker 연동이 없어 Server의 Docker runner는 실행하지 못했다.
-Cocos Creator Editor가 없어 project import, scene 구성, web build와 browser player 실행은
-검증하지 못했다.
+포함된 scene을 로컬에서 다시 빌드한 connector에 연결해 Cocos Creator 3.8.8 CLI로
+web-desktop에 빌드했다. 종료 코드 36은
+[공식 CLI 문서](https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-in-command-line.html)에
+정의된 빌드 성공 코드다. Headless Chromium에서 `JoinRes`를 수신하고 `ChatNotify` handler가
+`{"actorId":"00000004","name":"cocos-player","text":"hello from Cocos Creator"}`를
+출력했다. Server에도 client 연결이 기록됐다. Connector는 Cocos 빌드 변환 환경에서도
+`Array.from(...)`으로 iterable callback 집합의 snapshot을 생성한다.
+게시된 `0.23.0` package에는 이 수정이 아직 반영되지 않았다.

@@ -10,7 +10,7 @@ Label. Packet names and JSON fields follow the [shared engine-lobby contract](ht
 ## Target and transport
 
 The execution target is **Cocos Creator 3.8 web**. The project uses the package root of
-`@zlink-systems/stream-connector` `0.22.0` with `ws://` or `wss://` endpoints. The browser's
+`@zlink-systems/stream-connector` (the version pinned in `package.json`) with `ws://` or `wss://` endpoints. The browser's
 `WebSocket` handles the connection and framing; the connector's built-in `zlinkStreamJsonCodec`
 handles typed payloads. `Manual` dispatch runs callbacks from Cocos `update()`.
 
@@ -41,6 +41,25 @@ npm run typecheck
 This compiles `EngineLobbyClient.ts` only. The Editor must verify the `cc` import in
 `EngineLobbyBehaviour.ts` and scene serialization.
 
+## Protobuf messaging example
+
+This Engine Lobby sample's server and client use JSON. A client example for a Protobuf server is
+provided separately in the [StreamClient Protobuf tutorial](../../node/tutorial/StreamClient/README.en.md).
+It receives generated `Ping` and `Pong` pushes through one codec and checks the `rank` in a `Pong` reply. `npm run protobuf:check` runs it with a verification WebSocket peer and prints
+`protobuf: Ping=hello, Pong.rank=3, reply.rank=7`.
+
+The [Node Protobuf messaging guide](../../../doc/framework/node/guide/stream-connector/40-protobuf.en.md)
+explains code generation and codec configuration. Browser clients use the package root of
+`@zlink-systems/framework-codec-protobuf`, with matching connector and codec package versions.
+Both dependencies are pinned to `0.28.0`; this verification uses the local connector and codec fixes from #1503. The server must also send Protobuf using the same schema and
+packet names; changing only the client codec does not adapt the existing JSON server.
+This is not a verification result for Protobuf in the Cocos scene.
+
+Pass the generated reply class to `submit(Pong)`. For callback delivery, use `submitCallback(Pong, callback)`.
+The type argument in `submit<Pong>()` alone does not pass a reply class to the decoder.
+[Protobuf codecs and types](../../../doc/framework/node/guide/stream-connector/41-protobuf-codecs.en.md)
+explains selecting multiple receiving types through handler constructors.
+
 ## Run the server
 
 Use `../Server` in the monorepo, or prepare the `zlink-engine-server` mirror. Follow its README
@@ -50,10 +69,9 @@ readiness. Docker and the .NET 8 SDK are required.
 ## Run the scene
 
 1. Open this directory as a project in Cocos Creator 3.8.
-2. Create a 2D scene with a Label under its Canvas.
-3. Attach `EngineLobbyBehaviour` to an empty Node and assign the Label to **Status Label**.
-4. Set **Endpoint** to `ws://127.0.0.1:<stream.port>` and start the browser preview.
-5. Confirm the Label changes from `joined as cocos-player (...)` to
+2. Open `assets/EngineLobby.scene`. Its Canvas has `EngineLobbyBehaviour`, which creates the status Label.
+3. Set **Endpoint** to `ws://127.0.0.1:<stream.port>` on the Canvas component and start the browser preview.
+4. Confirm the Label changes from `joined as cocos-player (...)` to
    `cocos-player: hello from Cocos Creator`. Use the Server README stop command afterward.
 
 If the server runs on another host, use an address the browser can reach. Use a `wss://` endpoint
@@ -72,9 +90,13 @@ The probe checks the distinct Alice and Bob `actorId` values, Ping/Join replies,
 `ChatNotify(actorId, name, text)` values on both clients. Success prints
 `cocos-engine-lobby-probe=ok`.
 
-## Verified on this machine
+## Cocos Creator 3.8.8 verification
 
-`npm run typecheck`, the .NET server build, and `npm run probe` with a dedicated Redis process and
-server passed in WSL. The Server Docker runner could not run because Docker integration was not
-available. Cocos Creator Editor was not installed, so project import, scene setup, web build, and
-browser player execution remain unverified.
+The Cocos Creator 3.8.8 CLI built the included scene against the locally rebuilt connector for
+web-desktop and exited with code 36,
+which the [official CLI documentation](https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-in-command-line.html)
+defines as a successful build. In headless Chromium, the player received `JoinRes` and invoked
+the `ChatNotify` handler with `{"actorId":"00000004","name":"cocos-player","text":"hello from Cocos Creator"}`.
+The server recorded the client connection. The connector now uses `Array.from(...)` when taking
+snapshots of iterable callback collections, including under the Cocos build transformation.
+The published `0.23.0` package has not been updated with this correction.
